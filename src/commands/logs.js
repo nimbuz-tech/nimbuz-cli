@@ -80,8 +80,7 @@ async function resolveTarget(ctx, scope) {
   if (!ctx.flags.build && !ctx.flags.release) return { logType: "application", name };
 
   const app = await ctx.deployment(scope, name);
-  const releases = await ctx.out.spin("Loading releases", fetchReleases(ctx, app.id));
-  const sorted = [...releases].sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
+  const sorted = await ctx.out.spin("Loading releases", fetchReleases(ctx, app.id, { limit: ctx.flags.release ? 100 : 1 }));
   const release = ctx.flags.release ? sorted.find((r) => r.id === ctx.flags.release || r.releaseId === ctx.flags.release) : sorted[0];
   if (!release) throw new CliError(ctx.flags.release ? `Release ${ctx.flags.release} not found.` : `${app.name} has no builds yet.`);
   const jobName = release.jobName || release.buildJobName || release.job?.name;

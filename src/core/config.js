@@ -19,8 +19,7 @@ export const DEFAULT_API_URL = API_PRESETS.prod;
 /** Settings users may change with `nimbuz config set`. */
 export const SETTINGS = {
   "api-url": { key: "apiUrl", desc: "API base URL", hidden: true },
-  org: { key: "orgName", desc: "Organization name used at login (nimbuz = individual)" },
-  username: { key: "username", desc: "Default login username/e-mail" },
+  account: { key: "accountId", desc: "Account ID used by billing commands (normally saved by `nimbuz login`)" },
   timezone: { key: "timeZone", desc: "IANA time zone for log timestamps (e.g. Asia/Kolkata)" },
   region: { key: "region", desc: "Default region for new projects/environments" },
   output: { key: "output", desc: "Default output format: table or json" }
@@ -48,7 +47,10 @@ function emptyConfig() {
   return { version: 2, currentProfile: "default", profiles: { default: {} } };
 }
 
-/** Upgrades the v0.1 flat format ({accessToken}) to profiles. */
+/**
+ * Upgrades the v0.1 flat format ({accessToken}) to profiles. Saved password-session tokens are
+ * kept in the file but no longer used: only API keys authenticate.
+ */
 function migrate(raw) {
   if (!raw || typeof raw !== "object") return emptyConfig();
   if (raw.version === 2 && raw.profiles) {
@@ -146,7 +148,13 @@ export class ConfigStore {
     );
   }
 
-  token() {
-    return process.env.NIMBUZ_TOKEN || this.profile.token || null;
+  /** NIMBUZ_API_KEY wins over the key saved by `nimbuz login`. */
+  apiKey() {
+    return process.env.NIMBUZ_API_KEY?.trim() || this.profile.apiKey || null;
+  }
+
+  /** Account ID: NIMBUZ_ACCOUNT_ID, then the one saved at login. */
+  accountId() {
+    return process.env.NIMBUZ_ACCOUNT_ID || this.profile.accountId || null;
   }
 }

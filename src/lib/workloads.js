@@ -66,10 +66,15 @@ export async function fetchDeployment(ctx, scope, deploymentId) {
   );
 }
 
-export async function fetchReleases(ctx, deploymentId) {
-  const body = unwrap(await ctx.api.get(`deployment/v1/deployments/${deploymentId}/releases`));
+/**
+ * Lists a deployment's releases, newest first.
+ * The service reads `deploymentId` from the query string, not the path; without it
+ * every app reports zero releases. Results are paginated (`limit` per page).
+ */
+export async function fetchReleases(ctx, deploymentId, { limit = 10, page = 1 } = {}) {
+  const body = unwrap(await ctx.api.get(`deployment/v1/deployments/${deploymentId}/releases`, { query: { deploymentId, page, limit } }));
   const list = body?.releases?.releases ?? body?.releases ?? body;
-  return Array.isArray(list) ? list : [];
+  return sortNewestFirst(Array.isArray(list) ? list : []);
 }
 
 function sortNewestFirst(releases) {
@@ -77,7 +82,7 @@ function sortNewestFirst(releases) {
 }
 
 export async function latestRelease(ctx, deploymentId) {
-  return sortNewestFirst(await fetchReleases(ctx, deploymentId))[0];
+  return (await fetchReleases(ctx, deploymentId, { limit: 1 }))[0];
 }
 
 /**

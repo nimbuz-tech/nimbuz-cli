@@ -21,9 +21,9 @@ These flags work with every command.
 
 ## Index
 
-- [`nimbuz login`](#nimbuz-login) — Log in to Nimbuz
-- [`nimbuz logout`](#nimbuz-logout) — Remove the saved session
-- [`nimbuz whoami`](#nimbuz-whoami) — Show the logged-in user and current context
+- [`nimbuz login`](#nimbuz-login) — Save an API key
+- [`nimbuz logout`](#nimbuz-logout) — Remove the saved API key
+- [`nimbuz whoami`](#nimbuz-whoami) — Show the API key in use and the current context
 - [`nimbuz use`](#nimbuz-use) — Set the current project and environment
 - [`nimbuz context`](#nimbuz-context) — Show or clear the current context
   - [`nimbuz context show`](#nimbuz-context-show) — Show the current project/environment
@@ -116,29 +116,11 @@ These flags work with every command.
     - [`nimbuz billing alerts list`](#nimbuz-billing-alerts-list) — List recipients
     - [`nimbuz billing alerts add`](#nimbuz-billing-alerts-add) — Add a recipient
     - [`nimbuz billing alerts remove`](#nimbuz-billing-alerts-remove) — Remove a recipient
-- [`nimbuz team`](#nimbuz-team) — Organization members and access policies
-  - [`nimbuz team list`](#nimbuz-team-list) — List members
-  - [`nimbuz team invite`](#nimbuz-team-invite) — Invite a member
-  - [`nimbuz team remove`](#nimbuz-team-remove) — Remove a member
-  - [`nimbuz team policies`](#nimbuz-team-policies) — Show access policies
-  - [`nimbuz team grant`](#nimbuz-team-grant) — Grant a member access (all projects unless --project)
-  - [`nimbuz team revoke`](#nimbuz-team-revoke) — Revoke a member's access
-- [`nimbuz support`](#nimbuz-support) — Support tickets
-  - [`nimbuz support list`](#nimbuz-support-list) — List your tickets
-  - [`nimbuz support show`](#nimbuz-support-show) — Show a ticket conversation
-  - [`nimbuz support create`](#nimbuz-support-create) — Open a ticket
-  - [`nimbuz support reply`](#nimbuz-support-reply) — Reply to a ticket
-- [`nimbuz auth`](#nimbuz-auth) — Sessions, tokens, 2FA and password
-  - [`nimbuz auth login`](#nimbuz-auth-login) — Log in to Nimbuz
-  - [`nimbuz auth logout`](#nimbuz-auth-logout) — Remove the saved session
-  - [`nimbuz auth status`](#nimbuz-auth-status) — Show session status
-  - [`nimbuz auth token`](#nimbuz-auth-token) — Print the access token (for scripts)
-  - [`nimbuz auth 2fa`](#nimbuz-auth-2fa) — Manage two-factor authentication
-    - [`nimbuz auth 2fa status`](#nimbuz-auth-2fa-status) — Show whether 2FA is enabled
-    - [`nimbuz auth 2fa enable`](#nimbuz-auth-2fa-enable) — Set up an authenticator app
-    - [`nimbuz auth 2fa disable`](#nimbuz-auth-2fa-disable) — Turn 2FA off
-  - [`nimbuz auth change-password`](#nimbuz-auth-change-password) — Change your password
-  - [`nimbuz auth forgot-password`](#nimbuz-auth-forgot-password) — E-mail a password reset link
+- [`nimbuz auth`](#nimbuz-auth) — Manage the saved API key
+  - [`nimbuz auth login`](#nimbuz-auth-login) — Save an API key
+  - [`nimbuz auth logout`](#nimbuz-auth-logout) — Remove the saved API key
+  - [`nimbuz auth status`](#nimbuz-auth-status) — Show which API key is in use
+  - [`nimbuz auth verify`](#nimbuz-auth-verify) — Check that the API key works
 - [`nimbuz config`](#nimbuz-config) — CLI settings and profiles
   - [`nimbuz config list`](#nimbuz-config-list) — List settings
   - [`nimbuz config get`](#nimbuz-config-get) — Print one setting
@@ -154,7 +136,7 @@ These flags work with every command.
 
 ### `nimbuz login`
 
-Log in with your Nimbuz credentials and save the session locally. Supports two-factor authentication.
+Verify an account API key and save it locally. Create keys in the portal under Account Information → API keys; a key can only do what its permissions allow. In CI, set NIMBUZ_API_KEY instead of logging in.
 
 ```text
 nimbuz login [flags]
@@ -162,26 +144,22 @@ nimbuz login [flags]
 
 | Flag | Description |
 | --- | --- |
-| `-u, --username <email>` | Username / e-mail |
-| `--org <name>` | Business organization name (individual accounts: nimbuz) |
-| `--individual` | Log in to an individual account (org = nimbuz) |
-| `--password-stdin` | Read the password from stdin (also: NIMBUZ_PASSWORD) |
-| `--code <123456>` | 2FA code, if two-factor authentication is enabled |
-| `--token <jwt>` | Save an existing access token instead of logging in |
+| `--api-key <nmz_…>` | API key to save (prefer --api-key-stdin or NIMBUZ_API_KEY: flags end up in shell history) |
+| `--api-key-stdin` | Read the API key from stdin |
+| `--account <id>` | Account ID, if it cannot be read from your projects |
 
 ```bash
 nimbuz login
-nimbuz login --individual -u jane@example.com
-nimbuz login --org acme -u jane@acme.com
-# CI: read the password from a secret
-echo "$NIMBUZ_PASSWORD" | nimbuz login --org acme -u ci@acme.com --password-stdin
+echo "$NIMBUZ_API_KEY" | nimbuz login --api-key-stdin
+# CI: no login needed
+NIMBUZ_API_KEY=nmz_… nimbuz apps list -p shop -E production --json
 ```
 
 ---
 
 ### `nimbuz logout`
 
-Remove the saved session
+Remove the saved API key
 
 ```text
 nimbuz logout [flags]
@@ -191,7 +169,7 @@ nimbuz logout [flags]
 
 ### `nimbuz whoami`
 
-Show the logged-in user and current context
+Show the API key in use and the current context
 
 ```text
 nimbuz whoami [flags]
@@ -1876,230 +1854,21 @@ nimbuz billing alerts remove <recipient> [flags]
 
 ---
 
-### `nimbuz team`
-
-Organization members and access policies
-
-**Aliases:** `members`, `users`
-
-```text
-nimbuz team <command> [flags]
-```
-
-**Subcommands:** `list` · `invite` · `remove` · `policies` · `grant` · `revoke`
-
----
-
-#### `nimbuz team list`
-
-List members
-
-**Aliases:** `ls`
-
-```text
-nimbuz team list [flags]
-```
-
----
-
-#### `nimbuz team invite`
-
-Invite a member
-
-```text
-nimbuz team invite <email> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `email` |  | yes |
-
-| Flag | Description |
-| --- | --- |
-| `-u, --username <value>` | Username (default: from e-mail) |
-| `--role <value>` | Permission level _(one of: read, write, delete, admin; default: read)_ |
-
-```bash
-nimbuz team invite dev@acme.com --role write --project shop-api --env staging
-```
-
----
-
-#### `nimbuz team remove`
-
-Remove a member
-
-**Aliases:** `rm`
-
-```text
-nimbuz team remove <user> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `user` | Username, e-mail or ID | yes |
-
----
-
-#### `nimbuz team policies`
-
-Show access policies
-
-**Aliases:** `access`
-
-```text
-nimbuz team policies [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--org` | All organization policies (admins) |
-
----
-
-#### `nimbuz team grant`
-
-Grant a member access (all projects unless --project)
-
-```text
-nimbuz team grant <user> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `user` | E-mail or ID | yes |
-
-| Flag | Description |
-| --- | --- |
-| `--role <value>` | Permission level _(one of: read, write, delete, admin; default: read)_ |
-
-```bash
-nimbuz team grant dev@acme.com --role write --project shop-api
-nimbuz team grant ops@acme.com --role admin
-```
-
----
-
-#### `nimbuz team revoke`
-
-Revoke a member's access
-
-```text
-nimbuz team revoke <user> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `user` | E-mail or ID | yes |
-
----
-
-### `nimbuz support`
-
-Support tickets
-
-**Aliases:** `tickets`, `help-desk`
-
-```text
-nimbuz support <command> [flags]
-```
-
-**Subcommands:** `list` · `show` · `create` · `reply`
-
----
-
-#### `nimbuz support list`
-
-List your tickets
-
-**Aliases:** `ls`
-
-```text
-nimbuz support list [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--status <value>` | Filter _(one of: all, reopen, close; default: all)_ |
-
----
-
-#### `nimbuz support show`
-
-Show a ticket conversation
-
-**Aliases:** `view`
-
-```text
-nimbuz support show <ticket> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `ticket` | Ticket ID or number | yes |
-
-
-
----
-
-#### `nimbuz support create`
-
-Open a ticket
-
-**Aliases:** `new`, `open`
-
-```text
-nimbuz support create [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--subject <value>` | Subject |
-| `-m, --message <value>` | Description |
-| `--group <value>` | Category _(one of: Technical, Account & Access, Feature Requests, General; default: Technical)_ |
-| `--priority <value>` | Priority _(one of: low, normal, high; default: normal)_ |
-| `-a, --attach <file> …` | Attach a file (max 5, 10 MB each) |
-
-```bash
-nimbuz support create --subject "Build stuck" -m "shop-api build has been queued for 1h" -a build.log
-```
-
----
-
-#### `nimbuz support reply`
-
-Reply to a ticket
-
-```text
-nimbuz support reply <ticket> [flags]
-```
-
-| Argument | Description | Required |
-| --- | --- | --- |
-| `ticket` | Ticket ID | yes |
-
-| Flag | Description |
-| --- | --- |
-| `-m, --message <value>` | Reply text |
-| `-a, --attach <file> …` | Attach a file (max 5, 10 MB each) |
-
----
-
 ### `nimbuz auth`
 
-Sessions, tokens, 2FA and password
+Manage the saved API key
 
 ```text
 nimbuz auth <command> [flags]
 ```
 
-**Subcommands:** `login` · `logout` · `status` · `token` · `2fa` · `change-password` · `forgot-password`
+**Subcommands:** `login` · `logout` · `status` · `verify`
 
 ---
 
 #### `nimbuz auth login`
 
-Log in with your Nimbuz credentials and save the session locally. Supports two-factor authentication.
+Verify an account API key and save it locally. Create keys in the portal under Account Information → API keys; a key can only do what its permissions allow. In CI, set NIMBUZ_API_KEY instead of logging in.
 
 ```text
 nimbuz auth login [flags]
@@ -2107,26 +1876,22 @@ nimbuz auth login [flags]
 
 | Flag | Description |
 | --- | --- |
-| `-u, --username <email>` | Username / e-mail |
-| `--org <name>` | Business organization name (individual accounts: nimbuz) |
-| `--individual` | Log in to an individual account (org = nimbuz) |
-| `--password-stdin` | Read the password from stdin (also: NIMBUZ_PASSWORD) |
-| `--code <123456>` | 2FA code, if two-factor authentication is enabled |
-| `--token <jwt>` | Save an existing access token instead of logging in |
+| `--api-key <nmz_…>` | API key to save (prefer --api-key-stdin or NIMBUZ_API_KEY: flags end up in shell history) |
+| `--api-key-stdin` | Read the API key from stdin |
+| `--account <id>` | Account ID, if it cannot be read from your projects |
 
 ```bash
 nimbuz login
-nimbuz login --individual -u jane@example.com
-nimbuz login --org acme -u jane@acme.com
-# CI: read the password from a secret
-echo "$NIMBUZ_PASSWORD" | nimbuz login --org acme -u ci@acme.com --password-stdin
+echo "$NIMBUZ_API_KEY" | nimbuz login --api-key-stdin
+# CI: no login needed
+NIMBUZ_API_KEY=nmz_… nimbuz apps list -p shop -E production --json
 ```
 
 ---
 
 #### `nimbuz auth logout`
 
-Remove the saved session
+Remove the saved API key
 
 ```text
 nimbuz auth logout [flags]
@@ -2136,7 +1901,7 @@ nimbuz auth logout [flags]
 
 #### `nimbuz auth status`
 
-Show session status
+Show which API key is in use
 
 ```text
 nimbuz auth status [flags]
@@ -2144,92 +1909,13 @@ nimbuz auth status [flags]
 
 ---
 
-#### `nimbuz auth token`
+#### `nimbuz auth verify`
 
-Print the access token (for scripts)
-
-```text
-nimbuz auth token [flags]
-```
-
-```bash
-curl -H "Authorization: Bearer $(nimbuz auth token)" https://api.nimbuz.tech/project/v1/projects
-```
-
----
-
-#### `nimbuz auth 2fa`
-
-Manage two-factor authentication
+Check that the API key works
 
 ```text
-nimbuz auth 2fa <command> [flags]
+nimbuz auth verify [flags]
 ```
-
-**Subcommands:** `status` · `enable` · `disable`
-
----
-
-##### `nimbuz auth 2fa status`
-
-Show whether 2FA is enabled
-
-```text
-nimbuz auth 2fa status [flags]
-```
-
----
-
-##### `nimbuz auth 2fa enable`
-
-Set up an authenticator app
-
-```text
-nimbuz auth 2fa enable [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--code <value>` | Confirmation code |
-
----
-
-##### `nimbuz auth 2fa disable`
-
-Turn 2FA off
-
-```text
-nimbuz auth 2fa disable [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--code <value>` | Current authenticator code |
-
----
-
-#### `nimbuz auth change-password`
-
-Change your password
-
-```text
-nimbuz auth change-password [flags]
-```
-
----
-
-#### `nimbuz auth forgot-password`
-
-E-mail a password reset link
-
-```text
-nimbuz auth forgot-password [flags]
-```
-
-| Flag | Description |
-| --- | --- |
-| `-u, --username <value>` | Username / e-mail |
-| `--org <value>` | Organization name |
 
 ---
 
@@ -2267,7 +1953,7 @@ nimbuz config get <key> [flags]
 
 | Argument | Description | Required |
 | --- | --- | --- |
-| `key` | org \| username \| timezone \| region \| output | yes |
+| `key` | account \| timezone \| region \| output | yes |
 
 ---
 
@@ -2281,7 +1967,7 @@ nimbuz config set <key> <value> [flags]
 
 | Argument | Description | Required |
 | --- | --- | --- |
-| `key` | org \| username \| timezone \| region \| output | yes |
+| `key` | account \| timezone \| region \| output | yes |
 | `value` | New value | yes |
 
 ```bash

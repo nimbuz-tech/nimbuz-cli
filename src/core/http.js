@@ -7,9 +7,17 @@ const RETRYABLE_STATUS = new Set([502, 503, 504]);
 const CONNECT_RETRIES = 3;
 const CONNECT_ERRORS = new Set(["UND_ERR_CONNECT_TIMEOUT", "ECONNREFUSED", "ECONNRESET", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"]);
 
-export function bearer(token) {
-  if (!token) return undefined;
-  return /^bearer\s/i.test(token) ? token : `Bearer ${token}`;
+const API_KEY_PATTERN = /^nmz_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/;
+
+/** True for a Nimbuz account API key (nmz_<lookupId>_<secret>). */
+export function isApiKey(value) {
+  return API_KEY_PATTERN.test(String(value ?? ""));
+}
+
+/** "nmz_0123456789ab_…" — the public prefix only; never print the secret part. */
+export function maskApiKey(key) {
+  const match = /^(nmz_[0-9a-f]{12})_/.exec(String(key ?? ""));
+  return match ? `${match[1]}_…` : "nmz_…";
 }
 
 /** Derives the portal origin (app.<domain>) the gateway expects from the API URL. */
@@ -34,7 +42,7 @@ export function extractError(body, status) {
   }
   const wrapped = body.response?.error || body.response;
   const err = typeof body.error === "object" && body.error ? body.error : wrapped?.error || wrapped;
-  result.code = err?.code || err?.errorCode || body.code || body.errorCode;
+  result.code = err?.code || err?.errorCode || body.code || body.errorCode || body.data?.errorCode;
   result.message =
     (typeof body.error === "string" && body.error) ||
     err?.message ||
@@ -59,8 +67,13 @@ export function extractError(body, status) {
 }
 
 function hintFor(status, code) {
-  if (status === 401) return "Your session is missing or expired. Run `nimbuz login`.";
-  if (status === 403) return "You do not have permission for this project/environment. Ask an admin, or check `nimbuz team policies`.";
+  if (code === "API_KEY_NOT_ALLOWED") return "API keys cannot manage users, policies, 2FA, support tickets or other API keys. Do this in the portal.";
+  if (code === "API_KEY_ENDPOINT_NOT_ALLOWED") return "This API key's endpoint allow-list does not include this call. An account admin can widen it in the portal.";
+  if (code === "API_KEY_RATE_LIMITED") return "Too many requests with this API key. Wait a minute and try again.";
+  if (code === "API_KEY_VERIFY_UNAVAILABLE") return "Nimbuz could not check the API key right now. Try again shortly.";
+  if (code === "ACCOUNT_INACTIVE" || code === "ACCOUNT_DEACTIVATED") return "The account this API key belongs to is not active. Contact support.";
+  if (status === 401) return "The API key is missing, invalid, expired or revoked. Run `nimbuz login` with a valid key (or set NIMBUZ_API_KEY).";
+  if (status === 403) return "This API key has no permission for this project/environment/action. An account admin can grant it in the portal (API keys → Permissions).";
   if (code === "DELETE_NOT_ALLOWED") return "Delete the project's environments first (`nimbuz envs delete`).";
   if (code === "ENV_DELETE_FAILED") return "Delete the environment's apps and tools first.";
   if (code === "TOOL_BUSY") return "A previous change is still rolling out. Try again shortly.";
@@ -70,9 +83,9 @@ function hintFor(status, code) {
 }
 
 export class ApiClient {
-  constructor({ baseUrl, token, debug = false, onUnauthorized } = {}) {
+  constructor({ baseUrl, apiKey, debug = false, onUnauthorized } = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
-    this.token = token;
+    this.apiKey = apiKey;
     this.debug = debug;
     this.origin = portalOrigin(baseUrl);
     this.onUnauthorized = onUnauthorized;
@@ -99,10 +112,10 @@ export class ApiClient {
       ...extra
     };
     if (auth) {
-      if (!this.token) {
-        throw new CliError("You are not logged in.", { exitCode: 4, hint: "Run `nimbuz login` (or set NIMBUZ_TOKEN)." });
+      if (!this.apiKey) {
+        throw new CliError("No API key.", { exitCode: 4, hint: "Run `nimbuz login` (or set NIMBUZ_API_KEY)." });
       }
-      headers.Authorization = bearer(this.token);
+      headers["X-API-Key"] = this.apiKey;
     }
     return headers;
   }

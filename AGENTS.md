@@ -5,7 +5,7 @@ Guidance for AI coding agents (Claude Code, Codex, Cursor, Copilot, etc.) that *
 ## Using the CLI from an agent
 
 ```bash
-export NIMBUZ_TOKEN=...            # never prompt for a password
+export NIMBUZ_API_KEY=nmz_...      # account API key; never prompt
 nimbuz projects list --json        # always --json; parse stdout only
 nimbuz apps list -p shop-api -E production --json
 nimbuz apps restart api -p shop-api -E production --yes --json
@@ -15,9 +15,9 @@ nimbuz logs api --since 15m --grep ERROR -p shop-api -E production
 1. **Always** pass `--json`. Stdout is a single JSON value; everything else (progress, warnings) goes to stderr.
 2. **Always** pass `--yes` for mutating commands — without a TTY, destructive commands fail with exit code `2` otherwise.
 3. **Be explicit about scope** with `-p <project> -E <env>` instead of relying on saved context.
-4. **Branch on exit codes**: `0` ok · `1` error · `2` usage · `4` auth needed/expired · `5` not found · `130` cancelled.
+4. **Branch on exit codes**: `0` ok · `1` error · `2` usage · `4` API key missing/invalid/revoked · `5` not found · `130` cancelled.
 5. Discover flags with `nimbuz <command> --help` or read [`docs/COMMANDS.md`](docs/COMMANDS.md).
-6. Never print or log `nimbuz auth token` output; treat it as a secret.
+6. Never print or log the API key; `nimbuz whoami` shows only its `nmz_<id>_…` prefix. A `403` means the key lacks that permission.
 
 ## Working on this repository
 
@@ -37,5 +37,5 @@ nimbuz logs api --since 15m --grep ERROR -p shop-api -E production
   ```
 - **Output:** use `ctx.out.result(data, humanRenderer)` so `--json` and `--quiet` keep working. Write progress to stderr only.
 - **Errors:** throw `CliError` / `UsageError` / `NotFoundError` from `src/core/errors.js` with a helpful `hint`; never `process.exit` inside commands.
-- **Secrets:** never log tokens or passwords; `--debug` output is redacted in `src/core/http.js`.
+- **Secrets:** never log API keys, tokens or passwords; `--debug` output is redacted in `src/core/http.js`.
 - **Style:** 2-space indent, double quotes, small pure functions, no new dependencies.

@@ -14,7 +14,7 @@ async function settle(promise) {
 
 async function overview(ctx) {
   const scope = await ctx.scope();
-  const accountId = ctx.claims.accountId;
+  const accountId = ctx.accountId;
   const [counts, apps, tools, cost] = await ctx.out.spin("Loading overview", () =>
     Promise.all([
       settle(ctx.api.get("deployment/v1/dashboard/status", { query: { projectId: scope.projectId, environmentId: scope.environmentId } }).then(unwrap)),
@@ -34,8 +34,7 @@ async function overview(ctx) {
   };
   if (ctx.out.jsonMode) return ctx.out.json(data);
 
-  const who = ctx.claims.email || ctx.claims.username || "";
-  ctx.out.write(`${c.brand("nimbuz")}  ${c.bold(scope.project.name)} ${c.dim("/")} ${c.bold(scope.environment.name)}  ${c.dim(`${scope.environment.id} · ${who}`)}`);
+  ctx.out.write(`${c.brand("nimbuz")}  ${c.bold(scope.project.name)} ${c.dim("/")} ${c.bold(scope.environment.name)}  ${c.dim(scope.environment.id)}`);
 
   if (data.workloads) {
     const w = data.workloads;

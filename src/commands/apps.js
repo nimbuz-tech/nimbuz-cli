@@ -192,8 +192,7 @@ async function statusApps(ctx) {
 async function releases(ctx) {
   const scope = await ctx.scope();
   const ref = await ctx.deployment(scope, ctx.args.app);
-  const list = await ctx.out.spin("Loading releases", fetchReleases(ctx, ref.id));
-  const rows = [...list].sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0)).slice(0, ctx.flags.limit);
+  const rows = await ctx.out.spin("Loading releases", fetchReleases(ctx, ref.id, { limit: ctx.flags.limit }));
   ctx.out.table(rows, [
     { header: "Release", get: (r) => r.id || r.releaseId },
     { header: "Status", get: (r) => r.status || r.buildStatus, format: statusBadge },

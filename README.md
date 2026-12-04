@@ -46,7 +46,7 @@ Every app and tool lives in an **environment**, and every environment belongs to
 | 🌱 **Environments with guardrails** | Separate production and staging, each with its own CPU, memory and storage limits. |
 | 🤖 **Built for scripts, CI and AI agents** | `--json` on stdout, progress on stderr, `--quiet` IDs, `--yes` for non-interactive runs, stable exit codes. |
 | 🪶 **Zero dependencies** | Pure Node.js 18+. Installs in seconds. |
-| 🔐 **Safe by default** | 2FA login, sessions stored with mode `0600`, secrets redacted in `--debug` logs, confirmations on destructive actions. |
+| 🔐 **Safe by default** | Scoped API keys, stored with mode `0600` and never printed in full, secrets redacted in `--debug` logs, confirmations on destructive actions. |
 
 ## 📦 Install
 
@@ -59,7 +59,7 @@ Or run it without installing: `npx @nimbuz-tech/cli --help`. Requires **Node.js 
 ## ⚡ Quick start
 
 ```bash
-nimbuz login                         # Individual or Business account, supports 2FA
+nimbuz login                         # paste an API key from the portal (Account Information → API keys)
 nimbuz projects create shop-api      # creates the project and a "production" environment
 nimbuz init                          # writes nimbuz.json from your git remote / package.json
 nimbuz deploy                        # create-or-update the app, then wait until it is live
@@ -213,8 +213,7 @@ nimbuz tools resize orders-db small.r
 | `-q, --quiet` | Print only names/IDs — `nimbuz apps ls -q \| xargs -n1 nimbuz apps restart` |
 | `-y, --yes` | Skip confirmations. Without a TTY, destructive commands require it. |
 
-Set `NIMBUZ_TOKEN` for non-interactive auth, or pipe a password:
-`echo "$NIMBUZ_PASSWORD" | nimbuz login --org acme -u ci@acme.com --password-stdin`.
+The CLI authenticates with an account **API key** (`nmz_…`), created in the portal under Account Information → API keys. A key can only reach the projects, environments and actions its permissions grant. Set `NIMBUZ_API_KEY` for non-interactive use, or save it once with `echo "$NIMBUZ_API_KEY" | nimbuz login --api-key-stdin`.
 
 ### GitHub Actions
 
@@ -223,7 +222,7 @@ Set `NIMBUZ_TOKEN` for non-interactive auth, or pipe a password:
   with: { node-version: 22 }
 - run: npx @nimbuz-tech/cli deploy --env production --yes
   env:
-    NIMBUZ_TOKEN: ${{ secrets.NIMBUZ_TOKEN }}
+    NIMBUZ_API_KEY: ${{ secrets.NIMBUZ_API_KEY }}
     DATABASE_URL: ${{ secrets.DATABASE_URL }}
 ```
 
@@ -234,7 +233,7 @@ Set `NIMBUZ_TOKEN` for non-interactive auth, or pipe a password:
 | `0` | Success |
 | `1` | Error |
 | `2` | Usage error (bad flag or argument) |
-| `4` | Not logged in or session expired |
+| `4` | No API key, or the key is invalid, expired or revoked |
 | `5` | Not found |
 | `130` | Cancelled |
 
@@ -242,17 +241,17 @@ Set `NIMBUZ_TOKEN` for non-interactive auth, or pipe a password:
 
 | Variable | Purpose |
 | --- | --- |
-| `NIMBUZ_TOKEN` | Access token (overrides the saved session) |
+| `NIMBUZ_API_KEY` | API key (overrides the one saved by `nimbuz login`) |
+| `NIMBUZ_ACCOUNT_ID` | Account ID for billing commands (normally saved by `nimbuz login`) |
 | `NIMBUZ_PROJECT` / `NIMBUZ_ENV` | Default project / environment |
 | `NIMBUZ_PROFILE` | Config profile (separate accounts side by side) |
-| `NIMBUZ_USERNAME` / `NIMBUZ_PASSWORD` | Non-interactive login |
 | `NIMBUZ_CONFIG_DIR` | Config directory (default `~/.nimbuz-cli`) |
 | `NIMBUZ_DEBUG` | Same as `--debug`: logs HTTP calls (secrets redacted) |
 | `NO_COLOR` / `FORCE_COLOR` | Color control |
 
 ## 🧩 Also included
 
-Beyond the core workflow, the CLI covers the rest of the portal: `domains` (public endpoints and custom domains), `ai` (model endpoints and API keys), `logs`, `metrics`, `billing`, `team`, `support`, `auth` and `config`. See [`docs/COMMANDS.md`](docs/COMMANDS.md) for every command, argument and flag.
+Beyond the core workflow, the CLI covers the rest of the portal: `domains` (public endpoints and custom domains), `ai` (model endpoints and API keys), `logs`, `metrics`, `billing`, `auth` and `config`. See [`docs/COMMANDS.md`](docs/COMMANDS.md) for every command, argument and flag.
 
 ## 🧠 For AI agents & LLMs
 
@@ -260,7 +259,7 @@ Beyond the core workflow, the CLI covers the rest of the portal: `domains` (publ
 - **[`AGENTS.md`](AGENTS.md)** — how to drive the CLI non-interactively and how to work on this codebase.
 - **[`docs/COMMANDS.md`](docs/COMMANDS.md)** — full command reference, generated from source.
 
-Rules of thumb: always pass `--json` and `--yes`, set `NIMBUZ_TOKEN`, select scope with `-p/-E`, and branch on exit codes.
+Rules of thumb: always pass `--json` and `--yes`, set `NIMBUZ_API_KEY`, select scope with `-p/-E`, and branch on exit codes.
 
 ## 🛠️ Development
 
