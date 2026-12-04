@@ -2,7 +2,7 @@
 
 All notable changes to `@nimbuz-tech/cli` are documented here. This project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 2.0.0 — 2026-12-05
 
 - **Breaking:** the CLI now authenticates with account API keys instead of username/password. `nimbuz login` asks for (or reads `--api-key-stdin`) an `nmz_…` key, checks it, and saves it with the account ID; `NIMBUZ_API_KEY` replaces `NIMBUZ_TOKEN`. Keys are sent as `X-API-Key` and only ever shown masked.
 - Removed: password/2FA login, `auth token`, `auth 2fa`, `auth change-password`, `auth forgot-password`, `team` and `support` (API keys cannot call user, policy, MFA or support-ticket endpoints — manage those in the portal). Added `auth verify`.
