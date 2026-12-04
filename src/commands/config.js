@@ -34,7 +34,7 @@ async function showContext(ctx) {
   const data = {
     profile: ctx.config.profileName,
     apiUrl: ctx.apiUrl,
-    org: ctx.claims.org || ctx.config.get("orgName"),
+    accountId: ctx.accountId ?? null,
     project: project ?? null,
     environment: environment ?? null
   };
@@ -42,7 +42,7 @@ async function showContext(ctx) {
     ctx.out.kv([
       ["Profile", data.profile],
       ["API", data.apiUrl],
-      ["Organization", data.org],
+      ["Account ID", data.accountId ?? c.dim("unknown")],
       ["Project", project ? `${project.name} ${c.dim(project.id)}` : c.dim("none")],
       ["Environment", environment ? `${environment.name} ${c.dim(environment.id)}` : c.dim("none")]
     ]);
@@ -105,18 +105,16 @@ async function profiles(ctx) {
       name,
       current: name === current,
       apiUrl: profile.apiUrl,
-      org: profile.orgName,
-      user: profile.username,
-      loggedIn: Boolean(profile.token)
+      accountId: profile.accountId,
+      loggedIn: Boolean(profile.apiKey)
     };
   });
   ctx.out.table(rows, [
     { header: "", key: "current", format: (v) => (v ? c.green("*") : " "), flex: false },
     { header: "Profile", key: "name" },
     { header: "API", key: "apiUrl" },
-    { header: "Org", key: "org" },
-    { header: "User", key: "user" },
-    { header: "Session", key: "loggedIn", format: (v) => (v ? c.green("yes") : c.dim("no")) }
+    { header: "Account", key: "accountId" },
+    { header: "API key", key: "loggedIn", format: (v) => (v ? c.green("yes") : c.dim("no")) }
   ]);
 }
 
@@ -124,7 +122,7 @@ async function profileUse(ctx) {
   ctx.config.useProfile(ctx.args.name);
   await ctx.config.save();
   ctx.out.success(`Switched to profile ${c.bold(ctx.args.name)}.`);
-  if (!ctx.config.get("token")) ctx.out.hint("This profile has no session yet — run `nimbuz login`.");
+  if (!ctx.config.get("apiKey")) ctx.out.hint("This profile has no API key yet — run `nimbuz login`.");
 }
 
 async function profileDelete(ctx) {

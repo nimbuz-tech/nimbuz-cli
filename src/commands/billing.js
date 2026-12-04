@@ -8,7 +8,7 @@ import { ApiClient, unwrap } from "../core/http.js";
 import { statusBadge } from "../core/output.js";
 import { asArray, formatDate, formatMoney, formatNumber, parseTime } from "../core/util.js";
 
-const ACCOUNT_FLAG = { name: "account", type: "string", placeholder: "id", desc: "Account ID (default: from your session)", hidden: true };
+const ACCOUNT_FLAG = { name: "account", type: "string", placeholder: "id", desc: "Account ID (default: saved by `nimbuz login`)", hidden: true };
 
 function pricingData(body) {
   // Pricing endpoints use { success, data } (sometimes data.data for lists).
@@ -283,7 +283,7 @@ async function alertsRemove(ctx) {
 }
 
 async function limits(ctx) {
-  const data = unwrap(await ctx.out.spin("Loading account limits", ctx.api.get(`user/v1/accountLimits/account-limits/${ctx.requireAccountId()}`)));
+  const data = unwrap(await ctx.out.spin("Loading account limits", ctx.api.get(`user/v1/accountLimits/${ctx.requireAccountId()}`)));
   ctx.out.result(data, () => {
     const rows = asArray(data);
     if (rows.length) {

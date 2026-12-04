@@ -2,6 +2,14 @@
 
 All notable changes to `@nimbuz-tech/cli` are documented here. This project follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Breaking:** the CLI now authenticates with account API keys instead of username/password. `nimbuz login` asks for (or reads `--api-key-stdin`) an `nmz_…` key, checks it, and saves it with the account ID; `NIMBUZ_API_KEY` replaces `NIMBUZ_TOKEN`. Keys are sent as `X-API-Key` and only ever shown masked.
+- Removed: password/2FA login, `auth token`, `auth 2fa`, `auth change-password`, `auth forgot-password`, `team` and `support` (API keys cannot call user, policy, MFA or support-ticket endpoints — manage those in the portal). Added `auth verify`.
+- Clearer errors for invalid/revoked keys, missing key permissions, endpoint allow-lists and rate limits.
+- Fix: `nimbuz apps releases`, `nimbuz apps cancel`, and `nimbuz logs --build` / `--release` found no releases, because the API reads `deploymentId` from the query string. Releases are now fetched with `?deploymentId=` and a page size.
+- Fix: `nimbuz billing limits` returned 404; it now calls `/user/v1/accountLimits/<accountId>`.
+
 ## 1.0.1 — 2026-11-19
 
 - Published as `@nimbuz-tech/cli`.

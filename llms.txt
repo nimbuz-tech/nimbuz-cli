@@ -4,7 +4,7 @@
 
 Key facts for agents:
 
-- Non-interactive use: set `NIMBUZ_TOKEN` (or `echo "$PASS" | nimbuz login --org <org> -u <user> --password-stdin`), and pass `--json --yes` to every command.
+- Auth is an account API key (`nmz_…`). Non-interactive use: set `NIMBUZ_API_KEY` (or `echo "$KEY" | nimbuz login --api-key-stdin`), and pass `--json --yes` to every command. A 403 means the key lacks that permission.
 - `--json` writes a JSON document to stdout; progress/spinners go to stderr. `-q/--quiet` prints only names/IDs, one per line.
 - Scope: `-p/--project <name|id>` and `-E/--env <name|id>`, or env vars `NIMBUZ_PROJECT` / `NIMBUZ_ENV`, or saved context from `nimbuz use <project> [env]`. Names match case-insensitively or by unique prefix.
 - Exit codes: 0 ok, 1 error, 2 usage error, 4 not logged in / session expired, 5 not found, 130 cancelled.
@@ -28,7 +28,7 @@ Hierarchy: Project → Environment → Apps and Tools.
 - `envs`: list/get/create/update/delete environments, set CPU/memory/storage limits, `envs usage` for quota
 - `apps`: create from Git or archive, update/scale, redeploy, start/stop/restart, status --watch, releases, `apps env` and `apps secrets`
 - `tools`: browse `tools catalog`, install/update/resize/start/stop/delete managed PostgreSQL, MongoDB, n8n and more; `tools get` shows connection details
-- Also: `domains`, `ai`, `logs`, `metrics`, `billing`, `team`, `support`, `auth`, `config`
+- Also: `domains`, `ai`, `logs`, `metrics`, `billing`, `auth`, `config`
 
 ## Optional
 

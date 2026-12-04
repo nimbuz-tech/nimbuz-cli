@@ -91,8 +91,7 @@ async function createLlm(ctx) {
     projectId: scope.projectId,
     envId: scope.environmentId,
     name: ctx.args.name,
-    nimbuzModelId: ctx.flags.model,
-    createdBy: ctx.claims.userId
+    nimbuzModelId: ctx.flags.model
   };
   const data = unwrap(await ctx.out.spin("Creating AI endpoint", ctx.api.post("llmgateway/v1/llms", body)));
   ctx.out.success(`Created AI endpoint ${c.bold(ctx.args.name)} for ${ctx.flags.model}.`);

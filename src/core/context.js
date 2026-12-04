@@ -2,7 +2,6 @@ import { c } from "./colors.js";
 import { ConfigStore } from "./config.js";
 import { CliError, NotFoundError, UsageError } from "./errors.js";
 import { ApiClient, unwrap } from "./http.js";
-import { tokenClaims } from "./jwt.js";
 import { Output } from "./output.js";
 import * as prompt from "./prompt.js";
 import { asArray, isEnvId, isUuid } from "./util.js";
@@ -57,7 +56,7 @@ export class Context {
     if (!this._api) {
       this._api = new ApiClient({
         baseUrl: this.apiUrl,
-        token: this.config.token(),
+        apiKey: this.config.apiKey(),
         debug: Boolean(this.flags.debug || process.env.NIMBUZ_DEBUG)
       });
     }
@@ -69,16 +68,17 @@ export class Context {
     return this.api.origin || "https://app.nimbuz.tech";
   }
 
-  get claims() {
-    return tokenClaims(this.config.token());
+  /** Account ID from --account, NIMBUZ_ACCOUNT_ID or the one saved at login. */
+  get accountId() {
+    return this.flags.account || this.config.accountId() || undefined;
   }
 
   requireAccountId() {
-    const accountId = this.flags.account || this.claims.accountId;
+    const accountId = this.accountId;
     if (!accountId) {
-      throw new CliError("Could not determine your account ID from the saved token.", {
+      throw new CliError("Could not determine your account ID.", {
         exitCode: 4,
-        hint: "Run `nimbuz login` again, or pass --account <id>."
+        hint: "Run `nimbuz login --account <id>`, set NIMBUZ_ACCOUNT_ID, or pass --account <id>."
       });
     }
     return accountId;

@@ -20,8 +20,6 @@ import { logsCommand } from "./commands/logs.js";
 import { metricsCommand } from "./commands/metrics.js";
 import { envsCommand, projectsCommand } from "./commands/projects.js";
 import { statusCommand } from "./commands/status.js";
-import { supportCommand } from "./commands/support.js";
-import { teamCommand } from "./commands/team.js";
 import { toolsCommand } from "./commands/tools.js";
 
 export const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -49,8 +47,6 @@ export function buildRoot() {
       logsCommand,
       metricsCommand,
       billingCommand,
-      teamCommand,
-      supportCommand,
       authCommand,
       configCommand,
       apiCommand,

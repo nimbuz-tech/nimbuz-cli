@@ -7,19 +7,9 @@ import { fileURLToPath } from "node:url";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "nimbuz.js");
 
-/** Fake JWT with the claims the CLI reads. */
-export function fakeToken(overrides = {}) {
-  const payload = {
-    owner: "nimbuz",
-    name: "jane",
-    email: "jane@example.com",
-    displayName: "Jane",
-    exp: Math.floor(Date.now() / 1000) + 3600,
-    properties: { nimbuzUserId: "user-1", nimbuzAccountId: "acct-1" },
-    ...overrides
-  };
-  const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
-  return `${enc({ alg: "none" })}.${enc(payload)}.sig`;
+/** A well-formed (fake) account API key. */
+export function fakeApiKey(lookupId = "0123456789ab") {
+  return `nmz_${lookupId}_${"A".repeat(43)}`;
 }
 
 /**

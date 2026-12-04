@@ -1,303 +1,155 @@
 import { c } from "../core/colors.js";
 import { configPath, resolveApiUrl } from "../core/config.js";
 import { CliError, UsageError } from "../core/errors.js";
-import { ApiClient, unwrap } from "../core/http.js";
-import { isExpired, tokenClaims } from "../core/jwt.js";
-import { formatDate, readStdin, relativeTime } from "../core/util.js";
+import { ApiClient, isApiKey, maskApiKey, unwrap } from "../core/http.js";
+import { asArray, readStdin } from "../core/util.js";
 
 const loginFlags = [
-  { name: "username", alias: "u", type: "string", placeholder: "email", desc: "Username / e-mail" },
-  { name: "org", type: "string", placeholder: "name", desc: "Business organization name (individual accounts: nimbuz)" },
-  { name: "individual", type: "boolean", desc: "Log in to an individual account (org = nimbuz)" },
-  { name: "password-stdin", type: "boolean", desc: "Read the password from stdin (also: NIMBUZ_PASSWORD)" },
-  { name: "code", type: "string", placeholder: "123456", desc: "2FA code, if two-factor authentication is enabled" },
-  { name: "token", type: "string", placeholder: "jwt", desc: "Save an existing access token instead of logging in" }
+  { name: "api-key", type: "string", placeholder: "nmz_…", desc: "API key to save (prefer --api-key-stdin or NIMBUZ_API_KEY: flags end up in shell history)" },
+  { name: "api-key-stdin", type: "boolean", desc: "Read the API key from stdin" },
+  { name: "account", type: "string", placeholder: "id", desc: "Account ID, if it cannot be read from your projects" }
 ];
 
-/** "https://api.dev.nimbuz.tech" -> "dev.nimbuz.tech" */
-function portalDomain(apiUrl) {
+/**
+ * Finds the key's account ID: the costs API scopes a call without `account_id` to the caller's
+ * own account and echoes it back. Best effort — a key without billing access returns undefined.
+ */
+async function discoverAccountId(api) {
   try {
-    const host = new URL(apiUrl).hostname;
-    return host.startsWith("api.") ? host.slice(4) : host;
+    const body = await api.get("pricing/v1/costs/mtd", { query: { group_by: "project" } });
+    return body?.data?.scope?.account_id ?? body?.scope?.account_id;
   } catch {
-    return "nimbuz.tech";
+    return undefined;
   }
 }
 
-async function completeMfa(ctx, api, challenge) {
-  const methods = challenge.methods?.length ? challenge.methods : ["totp"];
-  let method = methods[0];
-  if (ctx.flags.code) method = "totp";
-  else if (methods.length > 1 && ctx.prompt.isInteractive()) {
-    method = await ctx.prompt.select("Two-factor authentication required", [
-      { label: "Authenticator app code", value: "totp" },
-      { label: "E-mail me a sign-in code", value: "email", hint: "turns 2FA off after sign-in" }
-    ]);
+async function readKey(ctx) {
+  const { flags } = ctx;
+  if (flags.apiKeyStdin) return (await readStdin()).trim();
+  if (flags.apiKey) return flags.apiKey === "-" ? (await readStdin()).trim() : flags.apiKey.trim();
+  if (process.env.NIMBUZ_API_KEY) return process.env.NIMBUZ_API_KEY.trim();
+  if (!ctx.prompt.isInteractive()) {
+    throw new UsageError("No API key given.", { hint: "Pass --api-key-stdin, set NIMBUZ_API_KEY, or run `nimbuz login` in a terminal." });
   }
-
-  if (method === "email") {
-    const sent = unwrap(await api.post("user/v1/user/login/2fa/email/send", { challengeId: challenge.challengeId }, { auth: false }));
-    ctx.out.info(`Code sent to ${sent?.email ?? "your e-mail"}.`);
-    const code = await ctx.prompt.text("E-mail code:", { validate: (v) => (/^\d{6}$/.test(v) ? null : "Enter the 6-digit code.") });
-    const body = unwrap(await api.post("user/v1/user/login/2fa/email/verify", { challengeId: challenge.challengeId, code }, { auth: false }));
-    if (body?.twoFactorDisabled) ctx.out.warn("Two-factor authentication was turned off. Re-enable it with `nimbuz auth 2fa enable`.");
-    return body?.token;
-  }
-
-  const code =
-    ctx.flags.code ||
-    (await ctx.prompt.text("Authenticator code:", { validate: (v) => (/^\d{6}$/.test(v) ? null : "Enter the 6-digit code.") }));
-  const body = unwrap(await api.post("user/v1/user/login/2fa/verify", { challengeId: challenge.challengeId, code }, { auth: false }));
-  return body?.token;
+  ctx.out.info(`Create an API key in the portal: ${ctx.portalUrl} → Account Information → API keys.`);
+  return (await ctx.prompt.password("API key:")).trim();
 }
 
-async function saveSession(ctx, token, { orgName, username, apiUrl }) {
+async function login(ctx) {
+  const { flags } = ctx;
+  const apiUrl = resolveApiUrl(flags.apiUrl) || ctx.apiUrl;
+  const key = await readKey(ctx);
+  if (!isApiKey(key)) {
+    throw new UsageError("That does not look like a Nimbuz API key.", { hint: "API keys start with `nmz_`. Copy the full key shown when it was created." });
+  }
+
+  const api = new ApiClient({ baseUrl: apiUrl, apiKey: key, debug: flags.debug });
+  await ctx.out.spin("Verifying API key", api.get("project/v1/projects"));
+  const accountId = flags.account || (await discoverAccountId(api));
+
   const previous = ctx.config.profile;
-  const changedTarget = (apiUrl && previous.apiUrl && previous.apiUrl !== apiUrl) || (orgName && previous.orgName && previous.orgName !== orgName);
-  ctx.config.update({
-    token,
-    orgName: orgName ?? previous.orgName,
-    username: username ?? previous.username,
-    apiUrl: apiUrl ?? previous.apiUrl,
-    updatedAt: new Date().toISOString()
-  });
+  const changedTarget = (previous.apiUrl && previous.apiUrl !== apiUrl) || (previous.accountId && accountId && previous.accountId !== accountId);
+  ctx.config.set("token", undefined);
+  ctx.config.set("username", undefined);
+  ctx.config.update({ apiKey: key, accountId, apiUrl, updatedAt: new Date().toISOString() });
   if (changedTarget) {
     ctx.config.set("project", undefined);
     ctx.config.set("environment", undefined);
   }
   await ctx.config.save();
-}
 
-async function login(ctx) {
-  const { flags } = ctx;
-  const apiUrl = resolveApiUrl(flags.apiUrl) || ctx.config.get("apiUrl") || ctx.apiUrl;
-  const api = new ApiClient({ baseUrl: apiUrl, debug: flags.debug });
-
-  if (flags.token) {
-    const token = flags.token === "-" ? (await readStdin()).trim() : flags.token;
-    const verify = new ApiClient({ baseUrl: apiUrl, token, debug: flags.debug });
-    await ctx.out.spin("Verifying token", verify.get("project/v1/projects"));
-    const claims = tokenClaims(token);
-    await saveSession(ctx, token, { orgName: claims.org, username: claims.email || claims.username, apiUrl });
-    ctx.out.success(`Token saved for ${c.bold(claims.email || claims.username || "your account")}.`);
-    return;
-  }
-
-  let orgName = flags.org || (flags.individual ? "nimbuz" : undefined);
-  if (!orgName) {
-    if (ctx.prompt.isInteractive()) {
-      const type = await ctx.prompt.select("Account type", [
-        { label: "Individual", value: "individual", hint: `app.${portalDomain(apiUrl)}` },
-        { label: "Business", value: "business", hint: `<org>.${portalDomain(apiUrl)}` }
-      ], { default: ctx.config.get("orgName") && ctx.config.get("orgName") !== "nimbuz" ? 1 : 0 });
-      orgName =
-        type === "individual"
-          ? "nimbuz"
-          : await ctx.prompt.text("Organization name:", {
-              default: ctx.config.get("orgName") !== "nimbuz" ? ctx.config.get("orgName") : undefined
-            });
-    } else {
-      orgName = ctx.config.get("orgName") || "nimbuz";
-    }
-  }
-
-  const username =
-    flags.username ||
-    process.env.NIMBUZ_USERNAME ||
-    (await ctx.prompt.text("E-mail:", { default: ctx.config.get("username") }));
-
-  let password = process.env.NIMBUZ_PASSWORD;
-  if (flags.passwordStdin) password = (await readStdin()).replace(/\r?\n$/, "");
-  if (!password) password = await ctx.prompt.password("Password:");
-
-  const body = unwrap(
-    await ctx.out.spin("Signing in", api.post("user/v1/user/login", { username, password, orgName: orgName.toLowerCase() }, { auth: false }))
-  );
-
-  let token = body?.token;
-  if (!token && body?.mfaRequired) token = await completeMfa(ctx, api, body);
-  if (!token) throw new CliError("Login succeeded but no token was returned.");
-
-  await saveSession(ctx, token, { orgName: orgName.toLowerCase(), username, apiUrl });
-  const claims = tokenClaims(token);
-  const who = claims.displayName || claims.email || username;
-  const expiry = claims.expiresAt ? c.dim(` · session expires ${relativeTime(claims.expiresAt)}`) : "";
-  ctx.out.success(`Logged in as ${c.bold(who)} ${c.dim(`(${orgName})`)}${expiry}`);
+  ctx.out.success(`API key ${c.bold(maskApiKey(key))} saved${accountId ? c.dim(` (account ${accountId})`) : ""}.`);
+  if (!accountId) ctx.out.hint("Could not read your account ID (this key may have no billing access). Billing commands need it: re-run with --account <id>.");
   if (!ctx.config.get("project")) ctx.out.hint("Next: `nimbuz projects list`, then `nimbuz use <project> [environment]`.");
 }
 
 async function logout(ctx) {
-  const had = Boolean(ctx.config.get("token"));
-  ctx.config.set("token", undefined);
-  ctx.config.set("updatedAt", undefined);
+  const had = Boolean(ctx.config.get("apiKey") || ctx.config.get("token"));
+  for (const key of ["apiKey", "token", "accountId", "updatedAt"]) ctx.config.set(key, undefined);
   await ctx.config.save();
-  if (had) ctx.out.success(`Logged out${ctx.config.profileName !== "default" ? ` of profile ${ctx.config.profileName}` : ""}.`);
-  else ctx.out.info("You were not logged in.");
+  const where = ctx.config.profileName !== "default" ? ` from profile ${ctx.config.profileName}` : "";
+  if (had) ctx.out.success(`API key removed${where}.`);
+  else ctx.out.info("No API key was saved.");
+  if (process.env.NIMBUZ_API_KEY) ctx.out.warn("NIMBUZ_API_KEY is still set in your environment.");
 }
 
 async function status(ctx) {
-  const token = ctx.config.token();
-  const claims = tokenClaims(token);
-  const expired = token ? isExpired(token) : false;
+  const key = ctx.config.apiKey();
   const data = {
-    loggedIn: Boolean(token) && !expired,
+    loggedIn: Boolean(key),
     profile: ctx.config.profileName,
     apiUrl: ctx.apiUrl,
-    org: claims.org ?? ctx.config.get("orgName"),
-    user: claims.email || claims.username || ctx.config.get("username"),
-    userId: claims.userId,
-    accountId: claims.accountId,
-    expiresAt: claims.expiresAt?.toISOString(),
-    tokenSource: process.env.NIMBUZ_TOKEN ? "NIMBUZ_TOKEN" : token ? configPath() : null,
+    apiKey: key ? maskApiKey(key) : null,
+    keySource: process.env.NIMBUZ_API_KEY ? "NIMBUZ_API_KEY" : key ? configPath() : null,
+    accountId: ctx.accountId ?? null,
     project: ctx.config.get("project")?.name,
     environment: ctx.config.get("environment")?.name
   };
   ctx.out.result(data, () => {
-    if (!token) {
-      ctx.out.write(`${c.yellow("○")} Not logged in. Run ${c.cmd("nimbuz login")}.`);
+    if (!key) {
+      ctx.out.write(`${c.yellow("○")} No API key. Run ${c.cmd("nimbuz login")} or set NIMBUZ_API_KEY.`);
+      if (ctx.config.get("token")) ctx.out.hint("Password sessions are no longer supported — log in again with an API key.");
       return;
     }
-    const state = expired ? c.red("✖ session expired") : c.green("● logged in");
     ctx.out.kv([
-      ["Status", state],
-      ["User", `${data.user ?? "-"}${claims.displayName ? c.dim(` (${claims.displayName})`) : ""}`],
-      ["Organization", data.org],
-      ["Account ID", data.accountId],
-      ["User ID", data.userId],
-      ["Expires", claims.expiresAt ? `${formatDate(claims.expiresAt)} ${c.dim(`(${relativeTime(claims.expiresAt)})`)}` : "-"],
+      ["Status", c.green("● API key set")],
+      ["API key", data.apiKey],
+      ["Account ID", data.accountId ?? c.dim("unknown — run `nimbuz login --account <id>`")],
       ["API", data.apiUrl],
       ["Profile", data.profile],
       ["Context", data.project ? `${data.project}${data.environment ? ` / ${data.environment}` : ""}` : c.dim("none — run `nimbuz use`")],
-      ["Token", data.tokenSource]
+      ["Key from", data.keySource]
     ]);
-    if (expired) ctx.out.hint("\nRun `nimbuz login` to start a new session.");
   });
 }
 
-async function printToken(ctx) {
-  const token = ctx.config.token();
-  if (!token) throw new CliError("You are not logged in.", { exitCode: 4, hint: "Run `nimbuz login`." });
-  if (isExpired(token)) ctx.out.warn("This token has expired.");
-  process.stdout.write(`${token}\n`);
-}
-
-async function twoFactorStatus(ctx) {
-  const data = unwrap(await ctx.api.get("user/v1/user/2fa"));
-  ctx.out.result(data, () =>
-    ctx.out.kv([
-      ["Two-factor", data?.enabled ? c.green("● enabled") : c.yellow("○ disabled")],
-      ["Method", data?.method ?? "-"]
-    ])
+async function verify(ctx) {
+  if (!ctx.config.apiKey()) throw new CliError("No API key.", { exitCode: 4, hint: "Run `nimbuz login`." });
+  const projects = asArray(unwrap(await ctx.out.spin("Checking API key", ctx.api.get("project/v1/projects"))), "projects");
+  ctx.out.result({ valid: true, projects: projects.length }, () =>
+    ctx.out.success(`API key works — it can see ${projects.length} project${projects.length === 1 ? "" : "s"}.`)
   );
-}
-
-async function twoFactorEnable(ctx) {
-  const setup = unwrap(await ctx.api.post("user/v1/user/2fa/setup", {}));
-  ctx.out.write(`Add this key to your authenticator app (Google Authenticator, 1Password, Authy…):\n`);
-  ctx.out.kv([
-    ["Secret", c.bold(setup?.secret ?? "-")],
-    ["otpauth URL", setup?.otpauthUrl ?? "-"]
-  ]);
-  ctx.out.write("");
-  const code = ctx.flags.code || (await ctx.prompt.text("Enter the 6-digit code to confirm:", { validate: (v) => (/^\d{6}$/.test(v) ? null : "Enter 6 digits.") }));
-  await ctx.api.post("user/v1/user/2fa/enable", { setupToken: setup.setupToken, code });
-  ctx.out.success("Two-factor authentication enabled.");
-}
-
-async function twoFactorDisable(ctx) {
-  const code = ctx.flags.code || (await ctx.prompt.text("Current authenticator code:", { validate: (v) => (/^\d{6}$/.test(v) ? null : "Enter 6 digits.") }));
-  await ctx.api.post("user/v1/user/2fa/disable", { code });
-  ctx.out.success("Two-factor authentication disabled.");
-}
-
-async function changePassword(ctx) {
-  const claims = ctx.claims;
-  const oldPassword = await ctx.prompt.password("Current password:");
-  const password = await ctx.prompt.password("New password:");
-  const again = await ctx.prompt.password("Repeat new password:");
-  if (password !== again) throw new UsageError("Passwords do not match.");
-  await ctx.api.post("user/v1/user/reset-password", {
-    oldPassword,
-    password,
-    orgName: claims.org || ctx.config.get("orgName"),
-    username: claims.username || ctx.config.get("username")
-  });
-  ctx.out.success("Password changed.");
-}
-
-async function forgotPassword(ctx) {
-  const orgName = ctx.flags.org || ctx.config.get("orgName") || "nimbuz";
-  const username = ctx.flags.username || ctx.config.get("username") || (await ctx.prompt.text("E-mail:"));
-  await new ApiClient({ baseUrl: ctx.apiUrl }).post(
-    "user/v1/user/forgot-password",
-    { username, orgName, type: orgName === "nimbuz" ? "individual" : "business" },
-    { auth: false }
-  );
-  ctx.out.success(`If an account exists for ${username}, a reset link is on its way.`);
 }
 
 export const loginCommand = {
   name: "login",
-  summary: "Log in to Nimbuz",
+  summary: "Save an API key",
   category: "Getting started",
-  description: "Log in with your Nimbuz credentials and save the session locally. Supports two-factor authentication.",
+  description:
+    "Verify an account API key and save it locally. Create keys in the portal under Account Information → API keys; " +
+    "a key can only do what its permissions allow. In CI, set NIMBUZ_API_KEY instead of logging in.",
   flags: loginFlags,
   examples: [
     "nimbuz login",
-    "nimbuz login --individual -u jane@example.com",
-    "nimbuz login --org acme -u jane@acme.com",
-    "# CI: read the password from a secret",
-    "echo \"$NIMBUZ_PASSWORD\" | nimbuz login --org acme -u ci@acme.com --password-stdin"
+    "echo \"$NIMBUZ_API_KEY\" | nimbuz login --api-key-stdin",
+    "# CI: no login needed",
+    "NIMBUZ_API_KEY=nmz_… nimbuz apps list -p shop -E production --json"
   ],
   run: login
 };
 
 export const logoutCommand = {
   name: "logout",
-  summary: "Remove the saved session",
+  summary: "Remove the saved API key",
   category: "Getting started",
   run: logout
 };
 
 export const whoamiCommand = {
   name: "whoami",
-  summary: "Show the logged-in user and current context",
+  summary: "Show the API key in use and the current context",
   category: "Getting started",
   run: status
 };
 
 export const authCommand = {
   name: "auth",
-  summary: "Sessions, tokens, 2FA and password",
+  summary: "Manage the saved API key",
   category: "Account",
   commands: [
     { ...loginCommand, category: undefined },
     { ...logoutCommand, category: undefined },
-    { name: "status", summary: "Show session status", run: status },
-    {
-      name: "token",
-      summary: "Print the access token (for scripts)",
-      examples: ['curl -H "Authorization: Bearer $(nimbuz auth token)" https://api.nimbuz.tech/project/v1/projects'],
-      run: printToken
-    },
-    {
-      name: "2fa",
-      summary: "Manage two-factor authentication",
-      commands: [
-        { name: "status", summary: "Show whether 2FA is enabled", run: twoFactorStatus },
-        { name: "enable", summary: "Set up an authenticator app", flags: [{ name: "code", type: "string", desc: "Confirmation code" }], run: twoFactorEnable },
-        { name: "disable", summary: "Turn 2FA off", flags: [{ name: "code", type: "string", desc: "Current authenticator code" }], run: twoFactorDisable }
-      ]
-    },
-    { name: "change-password", summary: "Change your password", run: changePassword },
-    {
-      name: "forgot-password",
-      summary: "E-mail a password reset link",
-      flags: [
-        { name: "username", alias: "u", type: "string", desc: "Username / e-mail" },
-        { name: "org", type: "string", desc: "Organization name" }
-      ],
-      run: forgotPassword
-    }
+    { name: "status", summary: "Show which API key is in use", run: status },
+    { name: "verify", summary: "Check that the API key works", run: verify }
   ]
 };
