@@ -11,7 +11,7 @@
 [![dependencies](https://img.shields.io/badge/dependencies-0-success)](package.json)
 [![license](https://img.shields.io/npm/l/@nimbuz-tech/cli?color=blue)](LICENSE)
 
-[Install](#-install) · [Quick start](#-quick-start) · [Projects](#-projects) · [Environments](#-environments) · [Apps](#-apps) · [Tools](#-managed-tools) · [CI/CD](#-scripting--cicd) · [Full reference](docs/COMMANDS.md)
+[Install](#-install) · [Quick start](#-quick-start) · [API keys](#-api-keys) · [Apps](#-apps) · [Tools](#-managed-tools) · [Logs & metrics](#-logs--metrics) · [Billing](#-billing) · [CI/CD](#-scripting--cicd) · [AI agents](#-for-ai-agents--llms) · [Full reference](docs/COMMANDS.md)
 
 </div>
 
@@ -59,7 +59,7 @@ Or run it without installing: `npx @nimbuz-tech/cli --help`. Requires **Node.js 
 ## ⚡ Quick start
 
 ```bash
-nimbuz login                         # paste an API key from the portal (Account Information → API keys)
+nimbuz login                         # paste an API key from the portal (Account Information → API Keys)
 nimbuz projects create shop-api      # creates the project and a "production" environment
 nimbuz init                          # writes nimbuz.json from your git remote / package.json
 nimbuz deploy                        # create-or-update the app, then wait until it is live
@@ -67,6 +67,32 @@ nimbuz status                        # overview of the current environment
 ```
 
 Run `nimbuz <command> --help` for every flag and example.
+
+## 🔑 API keys
+
+The CLI signs in with an account **API key** (`nmz_…`).
+
+1. In the portal, open **Account Information → API Keys** and create a key.
+2. Give it only what it needs: permissions per project, environment and action, an optional endpoint allow-list and an optional expiry. Keys can never manage users, policies, 2FA or other keys.
+3. Save it with `nimbuz login`, which checks the key, finds your account ID and stores both in `~/.nimbuz-cli/config.json` (mode `0600`).
+
+```bash
+nimbuz login                                        # prompts for the key
+echo "$NIMBUZ_API_KEY" | nimbuz login --api-key-stdin   # scripts: keeps the key out of shell history
+nimbuz whoami                                       # masked key, account, profile and current context
+nimbuz logout                                       # forget the saved key
+```
+
+`NIMBUZ_API_KEY` always wins over the saved key, so CI needs no login at all.
+
+**Several accounts?** Use profiles: each keeps its own key, account and context.
+
+```bash
+nimbuz --profile client-a login
+nimbuz --profile client-a apps list
+nimbuz config profiles use client-a                 # make it the default
+nimbuz config profiles list
+```
 
 ---
 
@@ -203,6 +229,65 @@ nimbuz tools get orders-db           # host, port, credentials
 nimbuz tools resize orders-db small.r
 ```
 
+## 🌐 Domains
+
+Every app can get a public `*.nimbuz` host, plus up to five custom domains with automatic certificates.
+
+| Command | What it does |
+| --- | --- |
+| `nimbuz domains list [app]` | List public endpoints, or an app's domains with DNS and certificate status |
+| `nimbuz domains expose <app>` | Give an app a public host |
+| `nimbuz domains add <app> <host>` | Attach a custom domain and print the DNS records to create |
+| `nimbuz domains verify <app> [host]` | Re-check DNS now |
+| `nimbuz domains remove <app> <host>` | Detach a custom domain |
+| `nimbuz domains unexpose <app>` | Remove the public host (`--all` also removes custom domains) |
+
+```bash
+nimbuz domains expose shop-api
+nimbuz domains add shop-api shop.acme.com    # then create the DNS records it prints
+nimbuz domains verify shop-api
+```
+
+## 📜 Logs & metrics
+
+```bash
+nimbuz logs shop-api                         # last 15 minutes
+nimbuz logs shop-api -f --grep error         # follow, only matching lines
+nimbuz logs shop-api --since 24h --all > shop-api.log
+nimbuz logs shop-api --build                 # build logs of the latest release
+nimbuz logs orders-db --since 1h             # managed tools work too
+
+nimbuz metrics app shop-api --since 6h       # CPU, memory and storage against limits
+nimbuz metrics app shop-api --live
+nimbuz metrics env                           # the whole environment
+```
+
+`nimbuz apps status shop-api --watch` shows a rollout live, and `nimbuz status` gives an overview of the environment.
+
+## 💳 Billing
+
+| Command | What it does |
+| --- | --- |
+| `nimbuz billing usage` | Month-to-date cost (`--group-by project\|environment\|deployment`) |
+| `nimbuz billing forecast` | Projected cost at the end of the cycle |
+| `nimbuz billing explorer` | Cost by service over a date range |
+| `nimbuz billing invoices` / `invoice <id>` / `download <id>` | Invoices, line items and PDFs |
+| `nimbuz billing credits` / `limits` | Available credit and account limits |
+| `nimbuz billing budget set --monthly 200 --daily 10` | Spending budget, with `billing alerts add` for e-mail alerts |
+| `nimbuz billing pricing [filter]` | Instance types and hourly prices (no login needed) |
+
+## 🪄 AI model endpoints
+
+Create OpenAI-compatible endpoints for hosted models, with their own keys and rate limits.
+
+```bash
+nimbuz ai models                                    # available models and prices
+nimbuz ai create chatbot --model nimbuz-gpt-oss-20b # prints the endpoint key once
+nimbuz ai usage chatbot
+nimbuz ai rate-limit chatbot 60                     # requests per minute
+nimbuz ai rotate-key chatbot
+```
+
 ---
 
 ## 🤖 Scripting & CI/CD
@@ -218,8 +303,8 @@ The CLI authenticates with an account **API key** (`nmz_…`), created in the po
 ### GitHub Actions
 
 ```yaml
-- uses: actions/setup-node@v4
-  with: { node-version: 22 }
+- uses: actions/setup-node@v7
+  with: { node-version: 24 }
 - run: npx @nimbuz-tech/cli deploy --env production --yes
   env:
     NIMBUZ_API_KEY: ${{ secrets.NIMBUZ_API_KEY }}
@@ -243,23 +328,44 @@ The CLI authenticates with an account **API key** (`nmz_…`), created in the po
 | --- | --- |
 | `NIMBUZ_API_KEY` | API key (overrides the one saved by `nimbuz login`) |
 | `NIMBUZ_ACCOUNT_ID` | Account ID for billing commands (normally saved by `nimbuz login`) |
-| `NIMBUZ_PROJECT` / `NIMBUZ_ENV` | Default project / environment |
+| `NIMBUZ_PROJECT` / `NIMBUZ_ENV` | Default project / environment (`NIMBUZ_ENVIRONMENT` also works) |
 | `NIMBUZ_PROFILE` | Config profile (separate accounts side by side) |
 | `NIMBUZ_CONFIG_DIR` | Config directory (default `~/.nimbuz-cli`) |
+| `NIMBUZ_API_URL` | API base URL (default `https://api.nimbuz.tech`) |
+| `NIMBUZ_TIMEOUT_MS` | HTTP timeout per request in milliseconds (default `60000`) |
 | `NIMBUZ_DEBUG` | Same as `--debug`: logs HTTP calls (secrets redacted) |
 | `NO_COLOR` / `FORCE_COLOR` | Color control |
 
-## 🧩 Also included
-
-Beyond the core workflow, the CLI covers the rest of the portal: `domains` (public endpoints and custom domains), `ai` (model endpoints and API keys), `logs`, `metrics`, `billing`, `auth` and `config`. See [`docs/COMMANDS.md`](docs/COMMANDS.md) for every command, argument and flag.
-
 ## 🧠 For AI agents & LLMs
+
+**Using Claude, Cursor or VS Code?** The [Nimbuz MCP server](https://github.com/nimbuz-tech/nimbuz-mcp) gives AI agents the same powers as typed tools, and reuses the key saved by `nimbuz login`:
+
+```bash
+claude mcp add nimbuz -- npx -y @nimbuz-tech/mcp
+```
+
+To drive the CLI itself from an agent or script:
 
 - **[`llms.txt`](llms.txt)** — compact, structured summary following the [llms.txt](https://llmstxt.org) convention.
 - **[`AGENTS.md`](AGENTS.md)** — how to drive the CLI non-interactively and how to work on this codebase.
 - **[`docs/COMMANDS.md`](docs/COMMANDS.md)** — full command reference, generated from source.
 
 Rules of thumb: always pass `--json` and `--yes`, set `NIMBUZ_API_KEY`, select scope with `-p/-E`, and branch on exit codes.
+
+## 🩺 Troubleshooting
+
+Start with `nimbuz whoami`: it shows the key in use (masked), the account, the profile and the current project and environment. Add `--debug` to any command to see its HTTP calls (secrets redacted).
+
+| Problem | What to do |
+| --- | --- |
+| `No API key` (exit code 4) | Run `nimbuz login`, or set `NIMBUZ_API_KEY`. |
+| `INVALID_API_KEY` | The key is wrong, expired or revoked, or belongs to another Nimbuz environment. Create a new key and log in again. |
+| HTTP 403 / no permission | The key has no permission for that project, environment or action. An account admin can grant it under *API Keys → Permissions*. |
+| `API_KEY_ENDPOINT_NOT_ALLOWED` | The key's endpoint allow-list doesn't include this command. Widen it in the portal. |
+| `API_KEY_RATE_LIMITED` | Too many requests with one key. Wait a minute and retry. |
+| Asked to choose a project or environment | Pass `-p` / `-E`, set `NIMBUZ_PROJECT` / `NIMBUZ_ENV`, or run `nimbuz use`. In CI there is no prompt, so always pass them. |
+| A destructive command fails in CI | Without a terminal, `delete` and similar commands need `--yes`. |
+| Billing commands can't find the account | Run `nimbuz login --account <id>` or set `NIMBUZ_ACCOUNT_ID`. |
 
 ## 🛠️ Development
 
@@ -280,7 +386,7 @@ npm test          # unit + e2e tests (node:test, no dependencies)
 npm run docs      # regenerate docs/COMMANDS.md after changing commands
 ```
 
-Contributions are welcome — please open an issue or pull request. To report a security problem privately, see [SECURITY.md](SECURITY.md).
+Contributions are welcome — please open an issue or pull request, and see [`AGENTS.md`](AGENTS.md) for conventions and how releases work. To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
