@@ -280,7 +280,7 @@ npm test          # unit + e2e tests (node:test, no dependencies)
 npm run docs      # regenerate docs/COMMANDS.md after changing commands
 ```
 
-Contributions are welcome — please open an issue or pull request.
+Contributions are welcome — please open an issue or pull request. To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## 📄 License
 
