@@ -2,6 +2,13 @@
 
 All notable changes to `@nimbuz-tech/cli` are documented here. This project follows [Semantic Versioning](https://semver.org).
 
+## 2.0.2 — 2026-12-05
+
+Documentation release; no changes to the CLI itself.
+
+- README: new sections for API keys and profiles, domains, logs & metrics, billing, AI model endpoints and troubleshooting; links the Nimbuz MCP server; documents `NIMBUZ_API_URL` and `NIMBUZ_TIMEOUT_MS`.
+- New `SECURITY.md`: private vulnerability reporting and how the CLI handles your key and data.
+
 ## 2.0.1 — 2026-12-05
 
 - Releases are now published from GitHub Actions with npm trusted publishing, so each version carries a provenance attestation. No changes to the CLI itself.
