@@ -1,0 +1,68 @@
+# Publishes a release when a tag vX.Y.Z is pushed: tests, then `npm publish` with
+# npm trusted publishing (no token; provenance is automatic).
+#
+# One-time setup on npmjs.com: package @nimbuz-tech/cli → Settings → Trusted publishing → GitHub Actions,
+# organization "nimbuz-tech", repository "nimbuz-cli", workflow "release.yml", allow `npm publish`.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Check the tag matches package.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          echo "tag=$tag package.json=$pkg"
+          [ "$tag" = "$pkg" ] || { echo "::error::Tag v$tag must match package.json ($pkg)."; exit 1; }
+          echo "VERSION=$pkg" >> "$GITHUB_ENV"
+          echo "PACKAGE=$(node -p "require('./package.json').name")" >> "$GITHUB_ENV"
+
+      - name: Use npm 11.5.1 or newer (trusted publishing)
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)" "$(npm --version)" || npm install -g npm@11
+          npm --version
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Publish to npm
+        run: |
+          if [ "$(npm view "$PACKAGE@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "$PACKAGE@$VERSION is already on npm; skipping."
+            echo "SKIPPED=true" >> "$GITHUB_ENV"
+          else
+            npm publish
+          fi
+
+      - name: Summary
+        run: |
+          {
+            if [ "$SKIPPED" = "true" ]; then
+              echo "### $PACKAGE@$VERSION was already on npm; nothing published"
+            else
+              echo "### Released $PACKAGE@$VERSION"
+            fi
+            echo "- npm: https://www.npmjs.com/package/$PACKAGE/v/$VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"
